@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Thomas
 """
 Sender for the Unity Capture virtual camera driver (Windows, DirectShow).
 
-Cam Multiplier talks to the driver directly through the shared memory it provides, so no extra
+Webcam-Cloner talks to the driver directly through the shared memory it provides, so no extra
 Python package is needed. The driver (UnityCaptureFilter32/64.dll) is by Bernhard Schelling
 (MIT license): https://github.com/schellingb/UnityCapture
 
@@ -56,7 +58,7 @@ def _k32():
 
 
 def capnum_from_name(name):
-    """'Cam Multiplier' -> 0, 'Cam Multiplier #2' -> 1 (the driver numbers its cameras like this)."""
+    """'Webcam-Cloner' -> 0, 'Webcam-Cloner #2' -> 1 (the driver numbers its cameras like this)."""
     m = re.search(r" #(\d+)$", name)
     return max(0, int(m.group(1)) - 1) if m else 0
 

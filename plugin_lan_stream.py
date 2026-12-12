@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Thomas
 """
 Built-in plugin: LAN Stream
 Shows the copies of the camera in a browser on another device in the same network
@@ -14,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cv2
 
-from cam_multiplier_plugin import Plugin
+from webcam_cloner_plugin import Plugin
 
 TEXTS = {
     "en": {
@@ -123,7 +125,7 @@ class _Handler(BaseHTTPRequestHandler):
         page = (
             "<!doctype html><html><head><meta charset='utf-8'>"
             "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-            "<title>Cam Multiplier</title><style>"
+            "<title>Webcam-Cloner</title><style>"
             "body{margin:0;background:#000;color:#9ab;font:14px sans-serif;text-align:center}"
             "img{max-width:100%;max-height:92vh;display:block;margin:auto}"
             "a{color:#21b6ff;margin:0 8px;text-decoration:none}</style></head><body>"

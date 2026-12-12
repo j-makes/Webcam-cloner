@@ -1,11 +1,11 @@
-Cam Multiplier uses the following third-party components. The license of Cam Multiplier
-itself is in the LICENSE file of the project.
+Webcam-Cloner uses the following third-party components. The license of Webcam-Cloner
+itself (Apache License 2.0) is in the LICENSE file of the project, with the copyright notice in NOTICE.
 
 == Unity Capture (UnityCaptureFilter32.dll / UnityCaptureFilter64.dll) ==
 The virtual camera driver. MIT License
 https://github.com/schellingb/UnityCapture
 
-Cam Multiplier talks to this driver through its documented shared-memory interface
+Webcam-Cloner talks to this driver through its documented shared-memory interface
 (unitycapture_sender.py), no code of the driver is included in the Python files.
 
 Copyright (c) 2018 Bernhard Schelling
@@ -31,5 +31,10 @@ SOFTWARE.
 
 == Python libraries (installed via pip and bundled in the installer) ==
 - pygrabber: MIT (https://github.com/andreaschiavinato/python_grabber)
-- OpenCV (opencv-python), Pillow, NumPy, comtypes: see the license files on their
+- websockets: BSD-3-Clause (https://github.com/python-websockets/websockets)
+- spake2: MIT (https://github.com/warner/python-spake2)
+- PyNaCl: Apache-2.0 (https://github.com/pyca/pynacl)
+- OpenCV (opencv-python): Apache-2.0. The opencv-python package bundles FFmpeg libraries
+  (LGPL); see the license files shipped with the package.
+- Pillow, NumPy, comtypes: see the license files on their
   PyPI / project pages. Check the current licenses before each release.

@@ -1,15 +1,25 @@
 # Repository path: .github/workflows/release.yml
-# Builds the installer on GitHub whenever a tag like v1.1.0 is created,
-# and attaches it to the release together with its SHA256 checksum.
+#
+# Builds Webcam-Cloner and its installer on GitHub whenever a tag like v1.2.0 is pushed
+# (or when started by hand under Actions -> Run workflow, which builds but does not publish).
+# If the SignPath repository variables are set (see SIGNING.md), the program and the installer
+# are code-signed by SignPath before they are published.
 name: Build release
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:   # manual test run (Actions tab -> Run workflow), builds only, no release
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: write   # create the release and attach the installer
+  actions: read     # needed by the SignPath connector to read this run
+
+env:
+  # Unity Capture driver files, pinned to an exact version and verified by checksum
+  UC_COMMIT: 3ed54c325e0ad71afcf4f246c07e5e17b3d7f2d2
+  UC_SHA256_32: aa3ebdf03dea7f3aab3dd7b724751f49ed71672256b57c6a19aa6809cabf30ba
+  UC_SHA256_64: 72812f5363d8ecb45632253f8c8c888844b1b62e27616f3c8cc21064ccde25e5
 
 jobs:
   build:
@@ -26,21 +36,51 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Download Unity Capture driver files
+      - name: Download Unity Capture driver files (pinned version, checksum verified)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path driver | Out-Null
-          $base = "https://raw.githubusercontent.com/schellingb/UnityCapture/master/Install"
-          foreach ($f in "UnityCaptureFilter32.dll", "UnityCaptureFilter64.dll") {
+          $base = "https://raw.githubusercontent.com/schellingb/UnityCapture/$env:UC_COMMIT/Install"
+          $expected = @{ "UnityCaptureFilter32.dll" = $env:UC_SHA256_32; "UnityCaptureFilter64.dll" = $env:UC_SHA256_64 }
+          foreach ($f in $expected.Keys) {
             Invoke-WebRequest -UseBasicParsing "$base/$f" -OutFile "driver/$f"
+            $h = (Get-FileHash "driver/$f" -Algorithm SHA256).Hash.ToLower()
+            if ($h -ne $expected[$f]) { throw "Checksum mismatch for $f ($h)" }
           }
 
       - name: Build program with PyInstaller
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name CamMultiplier --icon assets/icon.ico --add-data "assets;assets" --collect-all pygrabber --collect-submodules comtypes cam_multiplier.py
-          if (-not (Test-Path dist/CamMultiplier/CamMultiplier.exe)) { throw "PyInstaller build failed" }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name WebcamCloner --icon assets/icon.ico --add-data "assets;assets" --collect-all pygrabber --collect-submodules websockets --collect-submodules spake2 --collect-all nacl webcam_cloner.py
+          if (-not (Test-Path dist/WebcamCloner/WebcamCloner.exe)) { throw "PyInstaller build failed" }
 
+      # ---- sign the program (only if SignPath is configured)
+      - name: Upload unsigned program
+        id: upload-app
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebcamCloner-exe-unsigned
+          path: dist/WebcamCloner/WebcamCloner.exe
+
+      - name: Sign program with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_APP || 'app' }}
+          github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed/app
+
+      - name: Use the signed program
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: Copy-Item signed/app/WebcamCloner.exe dist/WebcamCloner/WebcamCloner.exe -Force
+
+      # ---- build the installer
       - name: Determine version
         id: ver
         shell: pwsh
@@ -58,27 +98,53 @@ jobs:
         shell: pwsh
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.ver.outputs.version }}" installer.iss
-          if (-not (Test-Path installer_output/CamMultiplier-Setup.exe)) { throw "Installer build failed" }
+          if (-not (Test-Path installer_output/WebcamCloner-Setup.exe)) { throw "Installer build failed" }
 
+      # ---- sign the installer (only if SignPath is configured)
+      - name: Upload unsigned installer
+        id: upload-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: WebcamCloner-Setup-unsigned
+          path: installer_output/WebcamCloner-Setup.exe
+
+      - name: Sign installer with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_INSTALLER || 'installer' }}
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed/installer
+
+      - name: Use the signed installer
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: Copy-Item signed/installer/WebcamCloner-Setup.exe installer_output/WebcamCloner-Setup.exe -Force
+
+      # ---- checksum, release notes, publish
       - name: Checksum and release notes
         id: hash
         shell: pwsh
         run: |
-          $h = (Get-FileHash installer_output/CamMultiplier-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $h = (Get-FileHash installer_output/WebcamCloner-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "sha256=$h" >> $env:GITHUB_OUTPUT
           if (Test-Path RELEASE_NOTES.md) { Copy-Item RELEASE_NOTES.md notes.md } else { Set-Content notes.md "" }
           Add-Content notes.md ""
-          Add-Content notes.md ("SHA256 of CamMultiplier-Setup.exe: " + $h)
+          Add-Content notes.md ("SHA256 of WebcamCloner-Setup.exe: " + $h)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CamMultiplier-Setup
-          path: installer_output/CamMultiplier-Setup.exe
+          name: WebcamCloner-Setup
+          path: installer_output/WebcamCloner-Setup.exe
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: installer_output/CamMultiplier-Setup.exe
+          files: installer_output/WebcamCloner-Setup.exe
           body_path: notes.md
-        
